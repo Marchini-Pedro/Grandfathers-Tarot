@@ -190,6 +190,18 @@ local function write_stat(stat_buffs, key, value)
 end
 
 -- ------------------------------------------------------------------------------------------ the host
+local breeds_table = nil
+
+-- a breed by its name (its network health type, Tuning.network_health_max_for); nil when unknown
+local function breed_of(name)
+	if not breeds_table then
+		local ok, Breeds = pcall(require, "scripts/settings/breed/breeds")
+		breeds_table = ok and type(Breeds) == "table" and Breeds or nil
+	end
+
+	return breeds_table and name and breeds_table[name] or nil
+end
+
 -- The health of the unit is not set here: it is a spawn parameter, see Tuning.health_modifier.
 Tuning.health_modifier = function (tune, breed_name)
 	local factor = tune and percent_of(tune.health) or nil
@@ -198,7 +210,7 @@ Tuning.health_modifier = function (tune, breed_name)
 	-- it; set_exact_health raises the health to the wanted value right after, and only a scaled copy goes on the network)
 	if factor and breed_name then
 		local ok, base = pcall(function () return tonumber(Tuning.normal_health(breed_name)) end)
-		local cap = Tuning.network_health_max()
+		local cap = Tuning.network_health_max_for(breed_of(breed_name))
 
 		if ok and base and base > 0 and cap and base * factor > cap then
 			factor = cap / base
@@ -212,19 +224,45 @@ end
 -- the boss bar of the clients, who read the unit's maximum from the game object's "health" field). The game itself caps one hit's
 -- damage at NetworkConstants.health_large.max (damage_taken_calculation.lua), the type of that field; a larger value does not
 -- reach the clients intact.
-local network_max = nil
+local network_max_by_type = {} -- "health_small" -> its max (only once known)
 
-Tuning.network_health_max = function ()
-	if network_max then
-		return network_max
+local function network_type_max(name)
+	local known = network_max_by_type[name]
+
+	if not known then
+		local ok, constants = pcall(require, "scripts/network_lookup/network_constants")
+		local info = ok and type(constants) == "table" and constants[name]
+
+		known = info and tonumber(info.max) or nil
+		network_max_by_type[name] = known
 	end
 
-	local ok, constants = pcall(require, "scripts/network_lookup/network_constants")
-	local info = ok and type(constants) == "table" and constants.health_large
+	return known
+end
 
-	network_max = info and tonumber(info.max) or nil
+-- the limits are read again (the offline tests swap the network's table)
+Tuning.forget_network_limits = function ()
+	network_max_by_type = {}
+end
 
-	return network_max
+Tuning.network_health_max = function ()
+	return network_type_max("health_large")
+end
+
+-- (2026-10-26, a client saw a Trapper's bar at 0 and a 30k Chaser (Mutant) as 3.6k) The limit is per breed, not one for every
+-- unit: each breed's game object has its own health type (a breed's `health_type_override`, the Reaper's "health_medium"), and a
+-- special's is far smaller than a boss's. Which type each game object has is only in the network config, not in the Lua, so:
+-- a breed's override when it has one, health_large for a Monster (the 2026-10-04 fix, seen working in game), and the smallest
+-- type for every other breed. A unit divided more than it needed is still exact for the clients (Tuning.fit_network).
+Tuning.network_health_max_for = function (breed)
+	local name = type(breed) == "table" and breed.health_type_override
+
+	if not name then
+		local tags = type(breed) == "table" and breed.tags
+		name = type(tags) == "table" and tags.monster and "health_large" or "health_small"
+	end
+
+	return network_type_max(name) or Tuning.network_health_max()
 end
 
 -- The health the player asked for is NOT what the game builds from the spawn parameter: MinionSpawnManager.spawn_minion adds the
@@ -237,6 +275,7 @@ end
 -- boss: boss_extension.lua:61-66, hud_element_boss_health.lua:132-141, pacing_manager.lua:853-858): that is the game's own word for
 -- "less health than normal" and it is kept. Only the boss's mark is re-read, because the game made it from the health BEFORE this fix.
 local HEALTH_EPSILON = 0.01
+local NET_MARGIN = 0.98 -- a unit is divided for the network from 98 percent of its limit (Tuning.fit_network)
 
 -- The normal maximum health of a breed on this mission's difficulty (what the game compares a boss against to call it weakened).
 local function normal_health(breed_name)
@@ -273,14 +312,14 @@ Tuning.set_exact_health = function (unit, breed_name, factor)
 	end
 
 	local wanted = math.max(1, base * factor)
-	local cap = Tuning.network_health_max()
+	local cap = Tuning.network_health_max_for(ok_breed and type(breed) == "table" and breed or breed_of(name))
 
-	if math.abs(health:max_health() - wanted) > HEALTH_EPSILON or (cap and wanted > cap) then
+	if math.abs(health:max_health() - wanted) > HEALTH_EPSILON or (cap and wanted > cap * NET_MARGIN) then
 		if not health._game_session or not health._game_object_id then
 			error("the unit has no game object yet")
 		end
 
-		Tuning.fit_network(unit, health, wanted)
+		Tuning.fit_network(unit, health, wanted, cap)
 	end
 
 	-- the game made the boss's "weakened" mark from the health it had BEFORE this fix: read it again with the same rule
@@ -300,7 +339,6 @@ end
 -- the same numbers divided by `k` (the smallest whole number that makes them fit): the share of health left that the other
 -- players read is exact. Their boss bar learns the real maximum from the host's state (Director snapshot `hl`) and shows the
 -- health in bars of the network's limit with "xN" for the full bars still behind the one shown (Tuning.layer_boss_targets).
-local NET_MARGIN = 0.98
 local net_scale = setmetatable({}, { __mode = "k" }) -- host: health extension -> { unit, k, max }
 local true_max_by_id = {} -- a client: game object id -> real maximum health (from the host)
 
@@ -313,11 +351,11 @@ local function write_net_damage(health)
 end
 
 -- Host: gives the unit `max` health: the network first, divided as much as it needs (a write the game refuses leaves the unit as
--- it was), then the extension. Returns `k`.
-Tuning.fit_network = function (unit, health, max)
+-- it was), then the extension. `cap`: the unit's own limit (Tuning.network_health_max_for). Returns `k`.
+Tuning.fit_network = function (unit, health, max, cap)
 	max = tonumber(max) or tonumber(health._health) or 1
+	cap = tonumber(cap) or Tuning.network_health_max()
 
-	local cap = Tuning.network_health_max()
 	local k = 1
 
 	if cap and cap > 0 and max > cap * NET_MARGIN then
@@ -485,6 +523,24 @@ local function fresh_bar_logic(element, target)
 	element._force_update = true
 end
 
+-- (2026-10-26) Since game 1.13.3 HudElementBossHealth.update reads the unit's health extension itself
+-- (ScriptUnit.has_extension(unit, "health_system")), not target.health_extension: the proxy no longer reaches the bar's fill. The
+-- fill is given to the bar's logic instead, which the game still takes from the target (one wrap per logic, made once).
+local function layer_bar_logic(target)
+	local logic = target.health_bar_logic
+
+	if type(logic) ~= "table" or target._rw_logic == logic or type(logic.update) ~= "function" then
+		return
+	end
+
+	local update = logic.update
+
+	logic.update = function (self, dt, t, current, ...)
+		return update(self, dt, t, target._rw_fraction or current, ...)
+	end
+	target._rw_logic = logic
+end
+
 Tuning.layer_boss_targets = function (element)
 	local size = Tuning.network_health_max()
 
@@ -545,6 +601,8 @@ Tuning.layer_boss_targets = function (element)
 				target._rw_behind = behind
 				target.localized_display_name = behind > 0 and string.format("%s  x%d", target._rw_name or "", behind) or target._rw_name
 			end
+
+			layer_bar_logic(target)
 		end
 	end
 end
