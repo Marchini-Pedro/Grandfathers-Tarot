@@ -2528,6 +2528,22 @@ do
     dead[ogre] = true
     check("state: a dead unit leaves the list", Tuning.health_layer_list() == nil)
     dead[ogre] = nil
+    -- (2026-10-26, a client saw a Trapper's bar at 0 and a 30k Mutant as 3.6k) the limit is per breed: a special's game object
+    -- carries far less health than a Monster's
+    package.loaded["scripts/network_lookup/network_constants"] = { health_large = { max = 1500 }, health_medium = { max = 600 }, health_small = { max = 300 } }
+    check("network: a Monster has the large limit, a breed's own type wins, any other breed the smallest", Tuning.network_health_max_for({ tags = { monster = true } }) == 1500 and Tuning.network_health_max_for({ health_type_override = "health_medium", tags = { elite = true } }) == 600 and Tuning.network_health_max_for({ tags = { special = true } }) == 300 and Tuning.network_health_max_for(nil) == 300 and Tuning.network_health_max_for({ health_type_override = "health_nope" }) == 1500)
+    local trapper = { gid = 78, ext = { health_system = { _health = 400, _damage = 0, max_health = function(self) return self._health end, _game_session = "s", _game_object_id = 78 }, unit_data_system = { breed = function() return { name = "renegade_netgunner", tags = { special = true } } end } } }
+    local th = trapper.ext.health_system
+    check("network: a Trapper at 1000 percent (4000) is far under the Monster limit but divided for its own (300 -> k 14)", Tuning.set_exact_health(trapper, "renegade_netgunner", 10) == 4000 and th._health == 4000 and Tuning.network_scale(th) == 14 and math.abs(synced_health[#synced_health - 1].value - 4000 / 14) < 1e-6)
+    th._damage = 2800; Tuning.after_health_write(th)
+    check("network: the Trapper's damage goes out divided too: the share left a client reads is exact (30 percent)", math.abs(1 - synced_health[#synced_health].value / (4000 / 14) - 0.3) < 1e-9)
+    local tlist = Tuning.health_layer_list()
+    check("state: the divided Trapper is listed with its real maximum", tlist and #tlist == 1 and tlist[1][1] == 78 and tlist[1][2] == 4000)
+    dead[trapper] = true
+    Tuning.health_layer_list()
+    package.loaded["scripts/network_lookup/network_constants"] = { health_large = { max = 1500 } }
+    Tuning.forget_network_limits()
+    check("network: forgotten limits are read again (no small type: the large one)", Tuning.network_health_max_for({ tags = { special = true } }) == 1500)
     -- the bars: 130k each; full bars first, the last one holds what is left over
     local function layers(max, current) local behind, fraction = Tuning.health_layers(max, current, 130000); return behind, math.floor(fraction * 1000 + 0.5) / 1000 end
     local b1, f1 = layers(490000, 490000)
@@ -2572,6 +2588,15 @@ do
       real.pct = 400 / 3500
       Tuning.boss_bar_update(function() end, element)
       check("boss bar: on the last bar (500 of it) the x goes away", target.localized_display_name == " loc:loc_breed_plague_ogryn" and math.abs(target.health_extension:current_health_percent() - 0.8) < 1e-9)
+      -- (2026-10-26) since game 1.13.3 the bar reads the unit's health extension itself: the fill goes through the bar's logic
+      local seen
+      local logic = { update = function(self, dt, t, current, max) seen = current; return max end }
+      target.health_bar_logic = logic
+      Tuning.boss_bar_update(function(self) self._active_targets_array[1].health_bar_logic:update(0, 0, 400 / 3500, 1) end, element)
+      check("boss bar (game 1.13.3): the bar's logic gets the fill of the bar it is on (0.8), not the whole health (0.11)", seen and math.abs(seen - 0.8) < 1e-9 and target.health_bar_logic == logic and logic:update(0, 0, 0.5, 7) == 7)
+      local wrapped = logic.update
+      Tuning.boss_bar_update(function() end, element)
+      check("boss bar (game 1.13.3): the logic is wrapped once", logic.update == wrapped)
       local broken = { _active_targets_array = { { unit = { gid = 900 }, health_extension = { current_health_percent = function() error("gone") end, max_health = function() return 1 end } } } }
       local echo_before = #echoes
       check("boss bar: an error in the bars is contained and said; the game's update still runs", Tuning.boss_bar_update(function() return "game" end, broken) == "game" and #echoes == echo_before + 1)
