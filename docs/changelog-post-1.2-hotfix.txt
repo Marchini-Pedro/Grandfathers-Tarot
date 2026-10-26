@@ -1,0 +1,9 @@
+[size=5][b]The Grandfather's Tarot 1.2 - hotfix (October 26)[/b][/size]
+
+The version is still [b]1.2[/b]: players with this hotfix and players without it can still play together. The [b]host[/b] needs it for the first fix; [b]every player[/b] needs it for the second.
+
+[size=4][b]Fixes[/b][/size]
+[list]
+[*][b]Wrong enemy health for the players who join:[/b] card enemies with much more health than normal, specials and elites above all, showed the wrong health for everyone except the host. A Trapper's boss bar dropped to 0 while it was still alive, and the Mutants of [i]The Chasers[/i] (30k) showed 3.6k. Each enemy type can only send so much health to the other players, and specials can send much less than bosses. The mod only knew the bosses' limit. Their bars and numbers now match the host's.
+[*][b]Boss bars with xN (after Darktide's patch 1.13.3):[/b] a boss with more health than one bar holds showed all of its health in a single bar, without the bars and the "xN" beside its name. It shows the bar it is on again.
+[/list]
