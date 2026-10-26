@@ -429,8 +429,14 @@ Things we know are missing or unverified, each with the next concrete step.
 
 ## 2026-10-04 — Networked health, moods, chat apps, teleports
 
-- **A networked unit's health is capped** by `NetworkConstants.health_large.max`: clients read the maximum from the game object, so
-  a larger value shows wrong (0 or a wrapped number) on clients. Cap custom health there.
+- **A networked unit's health is capped** by its game object's health type: clients read the maximum from the game object, so
+  a larger value shows wrong (0 or a wrapped number) on clients. The type is per breed and lives only in the network config
+  (`health_small` / `_medium` / `_large` / `_huge` in `NetworkConstants`). A breed's `health_type_override` names it when set (the
+  Reaper: medium); Monsters fit `health_large` (seen in game); specials do NOT (2026-10-26: a 30k Mutant showed 3.6k), so any
+  other breed is treated as `health_small`. `Tuning.network_health_max_for`.
+- **Game 1.13.3 boss bar reads the health extension itself** (`ScriptUnit.has_extension(unit, "health_system")`, also the
+  toughness), not `target.health_extension`: replacing the target's extension changes only what other mods read (NumericUI).
+  The bar's fill is changed through `target.health_bar_logic.update`.
 - **A teleport during the hogtied state does not stick**; teleport after the assist has finished (the player stands).
 - **Moods are re-checked every frame** (`PlayerUnitMoodExtension`): to keep one on (the `last_wound` grey world), the removal has to
   be held back, not just the mood added.

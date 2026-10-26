@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-10-26 - Health of strong specials for other players; boss bars after game 1.13.3 (optimizing)
+- Fixed: other players saw the wrong health for a card's specials and elites with more health than normal. A Trapper's bar went
+  to 0, and a 30k Mutant ("The Chasers") showed 3.6k. The host now divides such a unit's health for the network by the limit of
+  that enemy's own type. That limit is much smaller for a special than for a Monster, and the earlier fix (2026-10-04) only knew
+  the Monsters' limit. The bar's share is exact on every machine, and the real numbers reach the other players with the state
+  (16 such units at most, as for bosses).
+- Fixed: since game 1.13.3 the boss bar read the unit's health itself, so a boss above the network's limit showed its whole
+  health in one bar instead of the bar it is on (the "xN" layers). The bar's fill goes through the layers again.
+
 ## 2026-10-19 - Version 1.2 (optimizing)
 - The version is 1.2 (was 1.1); the mod's name in the options shows v1.2. Host and players must have the same version.
 - Faster (2026-10-19, second pass, with clients in mind): the Twins waiting at the card enemies' limit no longer each run a

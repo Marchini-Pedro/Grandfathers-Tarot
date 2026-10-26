@@ -600,3 +600,18 @@ The [feature guide](12-card-effects-and-ui.md) is the native test checklist.
   (the CI is Ubuntu: the real ffi has no QueryPerformanceCounter, so /gt_perf correctly fell back to os.clock; appearance_test failed
   only because it runs entry_test). The check now expects the Windows timer on Windows and the os.clock fallback elsewhere. The
   earlier optimizing runs since 8b8d2a1 failed the same way.
+
+- 2026-10-26: the user's client saw a "Warped Trapper" boss bar at 0 (the host's read 363 and 3374), and the Chasers card's
+  Mutants (750 percent, about 30k) as 3.6k. Cause: Tuning capped and divided every unit at `NetworkConstants.health_large.max`,
+  but each breed's game object has its own health type (only in the network config; the Reaper's breed names its own
+  `health_type_override = "health_medium"`), and a special's is far smaller. Now `Tuning.network_health_max_for(breed)`: the
+  breed's override, health_large for a Monster (tags.monster), health_small for every other breed (dividing more than needed is
+  still exact). Used by the spawn parameter (`health_modifier`, via the Breeds table) and `set_exact_health` / `fit_network`.
+  Second finding in the game source: 1.13.3 (2026-10-20) changed `HudElementBossHealth.update` to read
+  `ScriptUnit.has_extension(unit, "health_system")` instead of `target.health_extension`, so the layered proxy no longer gave
+  the bar its fill (NumericUI still reads `target.health_extension`). The bar's `health_bar_logic.update` is wrapped once per
+  logic to take `target._rw_fraction`. Tests: logic_test (per-breed limits, a Trapper at 1000 percent divided by 14 with its
+  damage exact, listed in `hl`, the limits read again after `Tuning.forget_network_limits`; the 1.13.3 bar's logic gets the
+  layer's fill and is wrapped once). Suites: LuaJIT 2.1 green (80.46%); Lua 5.5 green (83.15%) with
+  `--timeout-seconds 400`: appearance_test takes ~143 s with Lua 5.5 coverage, over the runner's 120 s default (the same at
+  HEAD before this change). Not tested in game.
