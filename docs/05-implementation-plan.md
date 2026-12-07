@@ -304,3 +304,5 @@ Spec and checks: [13-cauldron-redesign.md](13-cauldron-redesign.md).
   the first; merge after the user confirms.
 - [x] Version 1.2 (`optimizing`) merged into main on 2026-10-19 at the user's request. The in-game checks above (performance pass,
   state sends with a client, guaranteed hands' repeat) are still open; later work stays on `optimizing`.
+- [x] Game 1.14.0: the appearance outline's tag check uses `unit_tag_ids` (2026-12-07, `optimizing`; offline tests).
+- [ ] In-game check on 1.14.0: a tagged coloured enemy keeps its outline through walls; no "outline line of sight failed" warning.

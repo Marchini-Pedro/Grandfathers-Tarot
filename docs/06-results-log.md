@@ -615,3 +615,11 @@ The [feature guide](12-card-effects-and-ui.md) is the native test checklist.
   layer's fill and is wrapped once). Suites: LuaJIT 2.1 green (80.46%); Lua 5.5 green (83.15%) with
   `--timeout-seconds 400`: appearance_test takes ~143 s with Lua 5.5 coverage, over the runner's 120 s default (the same at
   HEAD before this change). Not tested in game.
+- 2026-12-07 (optimizing): game 1.14.0 compatibility. An API sweep of the installed mods against the 1.14.0 scripts (a friend's
+  decompile, the public repo was still at 1.13.4) found one Tarot break: `spawn/appearance.lua` `look()` called
+  `SmartTagSystem.is_unit_tagged`, removed in 1.14.0 (replaced by `unit_tag_ids`, a list). `look()` runs under pcall in
+  `in_sight`, so it would not crash: it warned once and hid every outline. New `is_tagged(tags, unit)` (unit_tag_ids, then
+  is_unit_tagged, else untagged). The sweep's other Tarot hit, the twins `MinionDeathManager.die` hook (1.14.0 inserted
+  `hit_actor_index_or_nil` after attack_direction), is safe: it reads only `unit` and passes `...`. Tests: appearance_test gains
+  three line-of-sight checks (1.14.0 tagged, 1.14.0 empty list, a game with no tag method) and passes on both runtimes; full
+  suites in the commit message. Not tested in game.

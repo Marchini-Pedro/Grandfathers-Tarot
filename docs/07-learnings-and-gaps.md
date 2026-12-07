@@ -688,3 +688,9 @@ Things we know are missing or unverified, each with the next concrete step.
   need no resend. Not done: Appearance.send_all still renews every 5 s while coloured card enemies live.
 - The GitHub CI runs on Ubuntu: a test of a Windows-only engine call through the real ffi (QueryPerformanceCounter) must branch on
   jit.os, or it passes here and fails there. CI job logs need an authenticated API call (the stored git credential works).
+- Game 1.14.0 (2026-12-07) API changes that touch mods: `SmartTagSystem.unit_tag_id`/`is_unit_tagged`/`unit_tag` gone, replaced
+  by `unit_tag_ids(unit)` (list; empty when untagged) and `marker_tag(marker)`; `PlayerTalents.base_talents` and
+  `add_archetype_base_talents` take the profile (backstory base talents from `profile.lore`); `MinionDeathManager.die` gained
+  `hit_actor_index_or_nil` after attack_direction; `FxSystem.start_template_effect` gained target unit/node; havoc minion buffs
+  moved to `settings/buff/havoc_minion_buff_templates.lua`. A hook that names every argument and calls `func` with that list
+  silently drops new trailing arguments: keep `...` in Tarot hooks.

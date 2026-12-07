@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-07 - Game 1.14.0: tagged enemies' outline (optimizing)
+- Fixed: game 1.14.0 removed `SmartTagSystem.is_unit_tagged` (a unit can now carry several tags; `unit_tag_ids(unit)` returns
+  their list). The appearance outline's line-of-sight check called it, so on 1.14.0 every check failed: one warning, and every
+  coloured enemy's outline hidden. It now asks `unit_tag_ids` (1.14.0), falls back to `is_unit_tagged` (older games), and with
+  neither counts the enemy as untagged (the ray decides).
+
 ## 2026-10-26 - Health of strong specials for other players; boss bars after game 1.13.3 (optimizing)
 - Fixed: other players saw the wrong health for a card's specials and elites with more health than normal. A Trapper's bar went
   to 0, and a 30k Mutant ("The Chasers") showed 3.6k. The host now divides such a unit's health for the network by the limit of
