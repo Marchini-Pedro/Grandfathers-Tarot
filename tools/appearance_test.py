@@ -149,7 +149,14 @@ do
   local vis = selected.visibility_check
   local saved = { system = Managers.state.extension.system, player = Managers.player, camera = Managers.state.camera, world = Managers.world, time = Managers.time, V = Vector3, has_node = Unit.has_node, node = Unit.node, pos = Unit.world_position }
   local now, tagged, walls, filters, rays = 0, {}, {}, {}, 0
-  Managers.state.extension.system = function(_, name) if name == "smart_tag_system" then return { is_unit_tagged = function(_, u) return tagged[u] == true end } end return outline_system end
+  -- tag_api: "legacy" (game <= 1.13: is_unit_tagged), "ids" (1.14.0: unit_tag_ids returns a list), "none" (neither method)
+  local tag_api = "legacy"
+  Managers.state.extension.system = function(_, name)
+    if name ~= "smart_tag_system" then return outline_system end
+    if tag_api == "ids" then return { unit_tag_ids = function(_, u) if tagged[u] then return { 7 } end return {} end } end
+    if tag_api == "none" then return {} end
+    return { is_unit_tagged = function(_, u) return tagged[u] == true end }
+  end
   Managers.player = { local_player_safe = function() return { viewport_name = "player1" } end }
   Managers.state.camera = { camera_position = function() return 0 end }
   Managers.world = { world = function() return "level" end }
@@ -181,6 +188,14 @@ do
   check("line of sight: a hit at the enemy itself (within 0.4) is not a wall", vis(enemy) == true)
   now = 4; walls.j_spine, walls.j_head = 4, 4; tagged[enemy] = true; before = rays
   check("line of sight: a tagged enemy shows through walls, no ray needed", vis(enemy) == true and rays == before)
+  tag_api = "ids"; now = 4.2; before = rays
+  check("line of sight (1.14.0 unit_tag_ids): a tagged enemy shows through walls, no ray needed", vis(enemy) == true and rays == before)
+  tagged[enemy] = nil; now = 4.4; before = rays
+  check("line of sight (1.14.0 unit_tag_ids): an empty tag list means untagged, the ray decides (wall: hidden)", vis(enemy) == false and rays > before)
+  tagged[enemy] = true; tag_api = "none"; now = 4.6; before = rays
+  local ok_none, vis_none = pcall(vis, enemy)
+  check("line of sight: a game without any tag method does not error, the ray decides", ok_none and vis_none == false and rays > before)
+  tag_api = "legacy"
   tagged[enemy] = nil; now = 5
   local odd = unit(901, "chaos_hound"); odd.nodes = { root_point = true }; walls.root_point = nil
   check("line of sight: an enemy without spine or head nodes is cast to its root", vis(odd) == true)
