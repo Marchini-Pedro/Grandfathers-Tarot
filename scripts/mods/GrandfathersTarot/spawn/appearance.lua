@@ -177,9 +177,21 @@ local function ray_clear(physics, from, target, node_name)
 	return not hit or (hit_distance ~= nil and hit_distance >= distance - 0.4)
 end
 
+-- (2026-12-07, game 1.14.0) SmartTagSystem.is_unit_tagged and unit_tag_id are gone: a unit can now carry several tags and
+-- unit_tag_ids(unit) returns their list. Older games still have is_unit_tagged; with neither, the enemy counts as untagged.
+local function is_tagged(tags, unit)
+	local tag_ids = tags.unit_tag_ids
+	if tag_ids then
+		local ids = tag_ids(tags, unit)
+		return ids ~= nil and ids[1] ~= nil
+	end
+	local legacy = tags.is_unit_tagged
+	return legacy ~= nil and legacy(tags, unit) and true or false
+end
+
 local function look(target)
 	local tags = Managers.state.extension:system("smart_tag_system")
-	if tags and tags:is_unit_tagged(target) then return true end
+	if tags and is_tagged(tags, target) then return true end
 	local manager = Managers.player
 	local find = manager and (manager.local_player_safe or manager.local_player)
 	local player = find and find(manager, 1)
